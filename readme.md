@@ -149,6 +149,7 @@ _(PRs welcome. Append new entries at the end. Repos must have 100+ stars and sho
 - [Hooks](#hooks)
   - [`useInput`](#useinputinputhandler-options)
   - [`usePaste`](#usepastehandler-options)
+  - [`useTerminalSequence`](#useterminalsequencehandler-options)
   - [`useApp`](#useapp)
   - [`useStdin`](#usestdin)
   - [`useStdout`](#usestdout)
@@ -1959,6 +1960,52 @@ Type: `boolean`\
 Default: `true`
 
 Enable or disable the paste handler. Useful when multiple components use `usePaste` and only one should be active at a time.
+
+### useTerminalSequence(handler, options?)
+
+A React hook that calls `handler` with each complete escape sequence from the terminal that isn't a key press, such as the answer to a query written with [`useStdout`](#usestdout). Ink drops these otherwise, so `useInput` handlers never see them.
+
+```jsx
+import {useEffect} from 'react';
+import {useStdout, useTerminalSequence} from 'ink';
+
+const Background = () => {
+	const {stdout} = useStdout();
+
+	useTerminalSequence(sequence => {
+		if (sequence.startsWith('\u001B]11;')) {
+			// The terminal's background color
+		}
+	});
+
+	useEffect(() => {
+		stdout.write('\u001B]11;?\u0007');
+	}, [stdout]);
+
+	return …
+};
+```
+
+#### handler(sequence)
+
+Type: `Function`
+
+##### sequence
+
+Type: `string`
+
+The whole sequence, starting with ESC: a CSI or SS3 sequence that stands for no key, or an OSC sequence with its terminator (BEL or `ESC \`). Mouse reports and focus events arrive here too, if your app has turned them on.
+
+#### options
+
+Type: `object`
+
+##### isActive
+
+Type: `boolean`\
+Default: `true`
+
+Enable or disable the handler.
 
 ### useApp()
 

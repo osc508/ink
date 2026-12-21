@@ -20,6 +20,7 @@ export {default as Spacer} from './components/Spacer.js';
 export type {Key} from './hooks/use-input.js';
 export {default as useInput} from './hooks/use-input.js';
 export {default as usePaste} from './hooks/use-paste.js';
+export {default as useTerminalSequence} from './hooks/use-terminal-sequence.js';
 export type {
 	SuspendTerminal,
 	TerminalSuspension,

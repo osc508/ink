@@ -14,6 +14,7 @@ import {type CursorPosition} from '../log-update.js';
 import {
 	createInputParser,
 	isCompleteControlSequence,
+	isOscSequence,
 	type InputEvent,
 } from '../input-parser.js';
 import parseKeypress from '../parse-keypress.js';
@@ -127,6 +128,8 @@ function App({
 	const pendingInputFlushRef = useRef<NodeJS.Timeout | undefined>(undefined);
 	// Small delay to let chunked escape sequences complete before flushing as literal input.
 	const pendingInputFlushDelayMilliseconds = 20;
+	// A message from the terminal can be long, and stall on the way. No key starts like one, so waiting longer for the rest holds nothing up.
+	const pendingTerminalMessageFlushDelayMilliseconds = 1000;
 
 	const clearPendingInputFlush = useCallback((): void => {
 		if (!pendingInputFlushRef.current) {
@@ -314,15 +317,27 @@ function App({
 
 	const schedulePendingInputFlush = useCallback((): void => {
 		clearPendingInputFlush();
-		pendingInputFlushRef.current = setTimeout(() => {
-			pendingInputFlushRef.current = undefined;
-			const pendingEscape = inputParserRef.current.flushPendingEscape();
-			if (pendingEscape === undefined || pendingEscape === '') {
-				return;
-			}
+		const isTerminalMessage =
+			inputParserRef.current.hasPendingTerminalMessage();
+		pendingInputFlushRef.current = setTimeout(
+			() => {
+				pendingInputFlushRef.current = undefined;
+				const pendingEscape = inputParserRef.current.flushPendingEscape();
+				if (
+					pendingEscape === undefined ||
+					pendingEscape === '' ||
+					// Half a message from the terminal is not something the user typed.
+					isTerminalMessage
+				) {
+					return;
+				}
 
-			emitInput(pendingEscape);
-		}, pendingInputFlushDelayMilliseconds);
+				emitInput(pendingEscape);
+			},
+			isTerminalMessage
+				? pendingTerminalMessageFlushDelayMilliseconds
+				: pendingInputFlushDelayMilliseconds,
+		);
 	}, [clearPendingInputFlush, emitInput]);
 
 	const handleReadable = useCallback((): void => {
@@ -335,10 +350,19 @@ function App({
 					return;
 				}
 
-				// A complete CSI or SS3 sequence that maps to no key Ink can represent is not printable text. Terminal replies (focus in/out, cursor position, mouse, device attributes) and keys without a `Key` field would otherwise reach `useInput` with the ESC stripped, as if typed.
+				// A complete CSI or SS3 sequence that maps to no key Ink can represent is not printable text, and neither is an OSC sequence. Terminal replies (focus in/out, cursor position, mouse, device attributes, colors) and keys without a `Key` field would otherwise reach `useInput` with the ESC stripped, as if typed. They go to `useTerminalSequence` instead.
+				if (isOscSequence(event)) {
+					if (isCompleteControlSequence(event)) {
+						eventEmitterRef.current.emit('sequence', event);
+					}
+
+					return;
+				}
+
 				if (isCompleteControlSequence(event)) {
 					const key = parseKeypress(event);
 					if (!key.isKittyProtocol && key.name === '') {
+						eventEmitterRef.current.emit('sequence', event);
 						return;
 					}
 				}
