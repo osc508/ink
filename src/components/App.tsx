@@ -48,6 +48,8 @@ type Props = {
 	readonly onSuspendTerminal: SuspendTerminal;
 	readonly onKittyQueryResponse: () => void;
 	readonly onInputReady: () => void;
+	// Returns whether the sequence was for Ink itself.
+	readonly onTerminalSequence: (sequence: string) => boolean;
 	readonly onRawModeDisable: () => void;
 	readonly onRegisterInputControl: (
 		pauseInput: () => void,
@@ -93,6 +95,7 @@ function App({
 	onSuspendTerminal,
 	onKittyQueryResponse,
 	onInputReady,
+	onTerminalSequence,
 	onRawModeDisable,
 	onRegisterInputControl,
 	setCursorPosition,
@@ -253,7 +256,7 @@ function App({
 		}
 
 		pendingDisableRawModeRef.current = false;
-		// Ink pops the kitty keyboard protocol here, while the tty is still raw. In a cooked tty nothing reads the key sequences, and Ctrl+C sent as one never raises `SIGINT`.
+		// Ink ends the OSC 508 session and pops the kitty keyboard protocol here, while the tty is still raw. In a cooked tty nothing reads the key sequences, and Ctrl+C sent as one never raises `SIGINT`.
 		onRawModeDisable();
 		rawModeStdin.setRawMode(false);
 		rawModeStdin.unref?.();
@@ -340,6 +343,15 @@ function App({
 		);
 	}, [clearPendingInputFlush, emitInput]);
 
+	const handleTerminalSequence = useCallback(
+		(sequence: string): void => {
+			if (!onTerminalSequence(sequence)) {
+				eventEmitterRef.current.emit('sequence', sequence);
+			}
+		},
+		[onTerminalSequence],
+	);
+
 	const handleReadable = useCallback((): void => {
 		const handleInputEvent = (event: InputEvent): void => {
 			if (typeof event === 'string') {
@@ -353,7 +365,7 @@ function App({
 				// A complete CSI or SS3 sequence that maps to no key Ink can represent is not printable text, and neither is an OSC sequence. Terminal replies (focus in/out, cursor position, mouse, device attributes, colors) and keys without a `Key` field would otherwise reach `useInput` with the ESC stripped, as if typed. They go to `useTerminalSequence` instead.
 				if (isOscSequence(event)) {
 					if (isCompleteControlSequence(event)) {
-						eventEmitterRef.current.emit('sequence', event);
+						handleTerminalSequence(event);
 					}
 
 					return;
@@ -362,7 +374,7 @@ function App({
 				if (isCompleteControlSequence(event)) {
 					const key = parseKeypress(event);
 					if (!key.isKittyProtocol && key.name === '') {
-						eventEmitterRef.current.emit('sequence', event);
+						handleTerminalSequence(event);
 						return;
 					}
 				}
@@ -398,6 +410,7 @@ function App({
 		clearPendingInputFlush,
 		schedulePendingInputFlush,
 		onKittyQueryResponse,
+		handleTerminalSequence,
 	]);
 
 	const attachReadableListener = useCallback((): void => {

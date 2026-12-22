@@ -139,6 +139,7 @@ export default function Text({
 					textWrap: wrap,
 				}}
 				internal_transform={isScreenReaderEnabled ? undefined : transform}
+				internal_accessibility={{label: ariaLabel, isHidden: ariaHidden}}
 			>
 				{childrenOrAriaLabel}
 			</ink-text>

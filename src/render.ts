@@ -109,6 +109,17 @@ export type RenderOptions = {
 	kittyKeyboard?: KittyKeyboardOptions;
 
 	/**
+	Describe the app to terminals that support [OSC 508](https://osc508.github.io), so that screen readers and agents get its controls instead of a grid of characters. Ink builds the description from the `aria-*` props, the text and the layout, and only while something reads it.
+
+	Pass `name` to choose what the app is called. It's the name of the script otherwise.
+
+	It needs input to hear the terminal, so it's only active while a `useInput`, `usePaste` or `useFocus` hook is, and not together with `isScreenReaderEnabled`.
+
+	@default process.env['INK_OSC508'] === 'true'
+	*/
+	osc508?: boolean | {readonly name?: string};
+
+	/**
 	Override automatic interactive mode detection.
 
 	By default, Ink detects whether the environment is interactive based on CI detection (via [`is-in-ci`](https://github.com/sindresorhus/is-in-ci)) and `stdout.isTTY`. Most users should not need to set this.

@@ -3,6 +3,7 @@ import measureText from './measure-text.js';
 import applyStyles, {type Styles} from './styles.js';
 import wrapText from './wrap-text.js';
 import squashTextNodes from './squash-text-nodes.js';
+import {type Accessibility} from './accessibility.js';
 import {type OutputTransformer} from './render-node-to-output.js';
 
 type InkNode = {
@@ -27,38 +28,7 @@ export type DOMElement = {
 	childNodes: DOMNode[];
 	internal_transform?: OutputTransformer;
 
-	internal_accessibility?: {
-		role?:
-			| 'button'
-			| 'checkbox'
-			| 'combobox'
-			| 'list'
-			| 'listbox'
-			| 'listitem'
-			| 'menu'
-			| 'menuitem'
-			| 'option'
-			| 'progressbar'
-			| 'radio'
-			| 'radiogroup'
-			| 'tab'
-			| 'tablist'
-			| 'table'
-			| 'textbox'
-			| 'timer'
-			| 'toolbar';
-		state?: {
-			busy?: boolean;
-			checked?: boolean;
-			disabled?: boolean;
-			expanded?: boolean;
-			multiline?: boolean;
-			multiselectable?: boolean;
-			readonly?: boolean;
-			required?: boolean;
-			selected?: boolean;
-		};
-	};
+	internal_accessibility?: Accessibility;
 
 	// Internal properties
 	isHidden?: boolean;
