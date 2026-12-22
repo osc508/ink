@@ -118,6 +118,11 @@ export type TreeProps = {
 	readonly accessibilityFocused?: boolean;
 
 	/**
+	The element is the current item of the text field that has `accessibilityFocused`, such as the highlighted result of a search. The field keeps the focus, so that screen readers echo what is typed in it.
+	*/
+	readonly accessibilityActive?: boolean;
+
+	/**
 	The field holds a secret, such as a password. Its value is never sent.
 	*/
 	readonly accessibilityProtected?: boolean;

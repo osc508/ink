@@ -218,6 +218,59 @@ test('osc508 - builds the tree from aria props and text', async (t: TestContext)
 	t.assert.doesNotMatch(JSON.stringify(app.updates()), /hunter2/);
 });
 
+test('osc508 - a text field keeps the focus and names its current item', async (t: TestContext) => {
+	let close = () => {};
+	function Search() {
+		const [isOpen, setIsOpen] = useState(true);
+		close = () => {
+			setIsOpen(false);
+		};
+
+		return (
+			<Box flexDirection="column">
+				<Box
+					accessibilityFocused
+					aria-role="combobox"
+					aria-label="Search"
+					aria-valuetext="re"
+					aria-state={{expanded: isOpen}}
+				>
+					<Text>re</Text>
+				</Box>
+				{isOpen && (
+					<Box aria-role="listbox" aria-label="Colors">
+						<Box
+							accessibilityActive
+							aria-role="option"
+							aria-state={{selected: true}}
+						>
+							<Text>Red</Text>
+						</Box>
+					</Box>
+				)}
+			</Box>
+		);
+	}
+
+	const app = start(t, <Search />);
+	await app.send(support + demand);
+	const update = app.updates().at(-1)!;
+	const find = (role: string) =>
+		update.nodes.find((node: {role: string}) => node.role === role);
+	t.assert.strictEqual(update.focus, find('combobox').id);
+	t.assert.strictEqual(find('combobox').active, find('option').id);
+	t.assert.deepStrictEqual(find('combobox').controls, [find('listbox').id]);
+
+	close();
+	await app.send('');
+	const field = app
+		.updates()
+		.at(-1)!
+		.nodes.find((node: {role: string}) => node.role === 'combobox');
+	t.assert.strictEqual(field.active, undefined);
+	t.assert.strictEqual(field.controls, undefined);
+});
+
 test('osc508 - leaves drawings out of the text', async (t: TestContext) => {
 	const app = start(
 		t,

@@ -92,6 +92,10 @@ const rolesInSets = new Set<Role>([
 	'treeitem',
 ]);
 
+const textFieldRoles = new Set<Role>(['combobox', 'searchbox', 'textbox']);
+
+const listRoles = new Set<Role>(['grid', 'list', 'listbox', 'menu', 'tree']);
+
 // Box drawing, block elements and geometric shapes, which draw borders and bars, and a braille pattern on its own, which is a frame of a spinner. They have nothing to read in them.
 const drawingRegex =
 	/[\u{2500}-\u{25FF}]+|(?<=^|\s)[\u{2800}-\u{28FF}](?=\s|$)/gu;
@@ -142,6 +146,44 @@ const splitText = (text: string): string[] => {
 };
 
 /**
+Let the text field that has the focus name the current item, and the list it is in.
+*/
+const setActive = (
+	root: Element,
+	focus: string | undefined,
+	active: string | undefined,
+): void => {
+	let field: Element | undefined;
+	let isShown = false;
+	let list: string | undefined;
+
+	const visit = (element: Element, innermostList: string | undefined): void => {
+		if (element.key === focus && textFieldRoles.has(element.role)) {
+			field = element;
+		}
+
+		if (element.key === active) {
+			isShown = true;
+			list = innermostList;
+		}
+
+		const nextList = listRoles.has(element.role) ? element.key : innermostList;
+		for (const child of element.children ?? []) {
+			visit(child, nextList);
+		}
+	};
+
+	visit(root, undefined);
+
+	if (field === undefined || !isShown) {
+		return;
+	}
+
+	field.activeDescendant = active;
+	field.controls = list === undefined ? undefined : [list];
+};
+
+/**
 Describe what the app shows as a tree of controls, from the `aria-*` props, the text and the layout.
 
 `viewport` is the part of the layout that is on screen. Bounds are relative to its top left corner.
@@ -155,6 +197,7 @@ export const buildSemanticTree = (
 	const offscreen = new WeakSet<Element>();
 	let focus: string | undefined;
 	let selected: string | undefined;
+	let active: string | undefined;
 
 	const place = (rect: Rect): Bounds | undefined => {
 		const visible = intersect(rect, viewport);
@@ -307,6 +350,7 @@ export const buildSemanticTree = (
 			label === undefined &&
 			tree['aria-live'] === undefined &&
 			tree.accessibilityFocused !== true &&
+			tree.accessibilityActive !== true &&
 			actions.length === 0
 		) {
 			return children;
@@ -381,6 +425,10 @@ export const buildSemanticTree = (
 			focus = key;
 		}
 
+		if (tree.accessibilityActive === true) {
+			active = key;
+		}
+
 		if (state.selected === true && rolesInSets.has(effectiveRole)) {
 			selected ??= key;
 		}
@@ -389,9 +437,13 @@ export const buildSemanticTree = (
 	};
 
 	const children = countAndDropOffscreen(visit(rootNode, 0, 0, viewport));
+	const root: Element = {key: 'root', role: 'group', label: name, children};
+	if (active !== undefined) {
+		setActive(root, focus, active);
+	}
 
 	return {
-		root: {key: 'root', role: 'group', label: name, children},
+		root,
 		focus: focus ?? selected,
 		act(action) {
 			// The props may have changed since the tree was built, so use the current ones.

@@ -3279,6 +3279,7 @@ These props of `<Box>` are only used for the tree:
 - `aria-valuenow`, `aria-valuemin` and `aria-valuemax`: The value of a progress bar or slider.
 - `aria-posinset` and `aria-setsize`: The place in a longer list that your app renders a part of. Ink counts otherwise.
 - `accessibilityFocused`: The user's attention is here. Without it, it's on the selected option or list item.
+- `accessibilityActive`: The current item of the text field with `accessibilityFocused`, such as the highlighted result of a search. Leave the focus on the field while the user types in it, or screen readers won't echo what they type.
 - `accessibilitySelection`: The caret or selection in a text field, as `{anchor, focus}` indexes into `aria-valuetext`.
 - `accessibilityProtected`: The field holds a secret, and its value is never sent.
 - `accessibilityActions`: What can be done to the element, as functions to call: `click`, `focus`, `expand`, `collapse`, `increment`, `decrement`, `dismiss`, `scrollUp`, `scrollDown`, `setValue(value)` and `setSelection({anchor, focus})`. Do what the matching key press would.
