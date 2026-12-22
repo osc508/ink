@@ -109,7 +109,7 @@ export type RenderOptions = {
 	kittyKeyboard?: KittyKeyboardOptions;
 
 	/**
-	Describe the app to terminals that support [OSC 508](https://osc508.github.io), so that screen readers and agents get its controls instead of a grid of characters. Ink builds the description from the `aria-*` props, the text and the layout, and only while something reads it.
+	Describe the app to terminals that support [OSC 508](https://osc508.github.io), which gives assistive technology such as screen readers access to a semantic tree representation of the UI instead of a grid of characters. Ink builds the description from the `aria-*` props, the text and the layout, and only while something reads it.
 
 	Pass `name` to choose what the app is called. It's the name of the script otherwise.
 
