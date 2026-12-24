@@ -332,6 +332,54 @@ test('osc508 - a document stays whole when parts are scrolled out of view', asyn
 	t.assert.strictEqual(focus, texts[3]!.id);
 });
 
+test('osc508 - what has the focus stays when it is scrolled out of view', async (t: TestContext) => {
+	const app = start(
+		t,
+		<Box height={1} overflow="hidden">
+			<Box flexDirection="column" flexShrink={0} marginTop={-3}>
+				<Box aria-role="group" aria-label="Search" flexDirection="column">
+					<Box
+						accessibilityFocused
+						aria-role="textbox"
+						aria-label="Keywords"
+						aria-valuetext="otter"
+						accessibilityActions={{setValue() {}}}
+					>
+						<Text>otter</Text>
+					</Box>
+					<Box aria-role="button" aria-label="Clear">
+						<Text>Clear</Text>
+					</Box>
+				</Box>
+				<Box aria-role="status">
+					<Text>3 results</Text>
+				</Box>
+				<Box aria-role="option" aria-state={{selected: true}}>
+					<Text>Otter</Text>
+				</Box>
+			</Box>
+		</Box>,
+	);
+	await app.send(support + demand);
+	t.assert.deepStrictEqual(app.tree(), [
+		{
+			role: 'group',
+			label: 'Search',
+			children: [
+				{
+					role: 'textbox',
+					label: 'Keywords',
+					value: 'otter',
+					actions: ['set_value'],
+					isFocused: true,
+				},
+			],
+		},
+		{role: 'option', label: 'Otter', selected: true, pos: 1, size: 1},
+	]);
+	t.assert.strictEqual(app.find('role', 'textbox')['bounds'], undefined);
+});
+
 test('osc508 - rows scrolled out of view are counted but not sent', async (t: TestContext) => {
 	const app = start(
 		t,

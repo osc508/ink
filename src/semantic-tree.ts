@@ -328,6 +328,7 @@ export const buildSemanticTree = (
 			label,
 			tree = {},
 		} = node.internal_accessibility ?? {};
+		const focusBefore = focus;
 		const isDocument = role === 'document';
 		documentDepth += isDocument ? 1 : 0;
 		const children = (
@@ -420,7 +421,15 @@ export const buildSemanticTree = (
 
 		// Empty boxes, such as a status with nothing to say yet, are not off screen.
 		// A document is there to be read from start to end, so all of it stays.
-		if (documentDepth === 0 && !isEmpty(rect) && isEmpty(visibleRect)) {
+		// So does what has the focus, and what it is in, because typing still goes there.
+		const hasFocus =
+			tree.accessibilityFocused === true || focus !== focusBefore;
+		if (
+			documentDepth === 0 &&
+			!hasFocus &&
+			!isEmpty(rect) &&
+			isEmpty(visibleRect)
+		) {
 			offscreen.add(element);
 			return [element];
 		}
