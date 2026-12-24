@@ -195,6 +195,7 @@ export const buildSemanticTree = (
 ): SemanticTree => {
 	const nodesByKey = new Map<string, DOMElement>();
 	const offscreen = new WeakSet<Element>();
+	let documentDepth = 0;
 	let focus: string | undefined;
 	let selected: string | undefined;
 	let active: string | undefined;
@@ -321,6 +322,14 @@ export const buildSemanticTree = (
 		const isReversed =
 			style.flexDirection === 'row-reverse' ||
 			style.flexDirection === 'column-reverse';
+		const {
+			role,
+			state = {},
+			label,
+			tree = {},
+		} = node.internal_accessibility ?? {};
+		const isDocument = role === 'document';
+		documentDepth += isDocument ? 1 : 0;
 		const children = (
 			isReversed ? [...node.childNodes].reverse() : node.childNodes
 		).flatMap(child =>
@@ -331,13 +340,8 @@ export const buildSemanticTree = (
 				innerClip,
 			),
 		);
+		documentDepth -= isDocument ? 1 : 0;
 
-		const {
-			role,
-			state = {},
-			label,
-			tree = {},
-		} = node.internal_accessibility ?? {};
 		const actions = Object.entries(
 			state.disabled === true ? {} : (tree.accessibilityActions ?? {}),
 		)
@@ -415,7 +419,8 @@ export const buildSemanticTree = (
 		};
 
 		// Empty boxes, such as a status with nothing to say yet, are not off screen.
-		if (!isEmpty(rect) && isEmpty(visibleRect)) {
+		// A document is there to be read from start to end, so all of it stays.
+		if (documentDepth === 0 && !isEmpty(rect) && isEmpty(visibleRect)) {
 			offscreen.add(element);
 			return [element];
 		}

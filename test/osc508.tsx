@@ -291,6 +291,47 @@ test('osc508 - leaves drawings out of the text', async (t: TestContext) => {
 	]);
 });
 
+test('osc508 - a document stays whole when parts are scrolled out of view', async (t: TestContext) => {
+	const app = start(
+		t,
+		<Box height={2} overflow="hidden">
+			<Box
+				aria-role="document"
+				flexDirection="column"
+				flexShrink={0}
+				marginTop={-1}
+			>
+				{['one', 'two', 'three', 'four'].map(name => (
+					<Box
+						key={name}
+						aria-role="text"
+						aria-valuetext={name}
+						flexShrink={0}
+						accessibilityFocused={name === 'four'}
+					>
+						<Box aria-hidden>
+							<Text>{name}</Text>
+						</Box>
+					</Box>
+				))}
+			</Box>
+		</Box>,
+	);
+	await app.send(support + demand);
+	const {nodes, focus} = app.updates()[0]!;
+	const texts = nodes!.filter(node => node.role === 'text');
+	t.assert.deepStrictEqual(
+		texts.map(({value, bounds}) => ({value, bounds})),
+		[
+			{value: 'one', bounds: undefined},
+			{value: 'two', bounds: [0, 0, 5, 1]},
+			{value: 'three', bounds: [0, 1, 5, 1]},
+			{value: 'four', bounds: undefined},
+		],
+	);
+	t.assert.strictEqual(focus, texts[3]!.id);
+});
+
 test('osc508 - rows scrolled out of view are counted but not sent', async (t: TestContext) => {
 	const app = start(
 		t,
