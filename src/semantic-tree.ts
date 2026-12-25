@@ -184,6 +184,36 @@ const setActive = (
 };
 
 /**
+Let an open combobox name its list, also while none of the items is current. With several lists in the app, there's no telling which one it is.
+*/
+const setControls = (root: Element): void => {
+	const comboboxes: Element[] = [];
+	const lists: string[] = [];
+
+	const visit = (element: Element): void => {
+		if (element.role === 'combobox' && element.expanded === true) {
+			comboboxes.push(element);
+		}
+
+		if (listRoles.has(element.role) && element.key !== undefined) {
+			lists.push(element.key);
+			// A list inside another one is a part of it.
+			return;
+		}
+
+		for (const child of element.children ?? []) {
+			visit(child);
+		}
+	};
+
+	visit(root);
+
+	if (comboboxes.length === 1 && lists.length === 1) {
+		comboboxes[0]!.controls ??= lists;
+	}
+};
+
+/**
 Describe what the app shows as a tree of controls, from the `aria-*` props, the text and the layout.
 
 `viewport` is the part of the layout that is on screen. Bounds are relative to its top left corner.
@@ -455,6 +485,8 @@ export const buildSemanticTree = (
 	if (active !== undefined) {
 		setActive(root, focus, active);
 	}
+
+	setControls(root);
 
 	return {
 		root,

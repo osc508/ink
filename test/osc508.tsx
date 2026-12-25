@@ -271,6 +271,77 @@ test('osc508 - a text field keeps the focus and names its current item', async (
 	t.assert.strictEqual(field.controls, undefined);
 });
 
+test('osc508 - an open combobox names its list without a current item', async (t: TestContext) => {
+	let update = (_: {isOpen: boolean; isAtItem: boolean; lists: number}) => {};
+	function Search() {
+		const [state, setState] = useState({
+			isOpen: true,
+			isAtItem: false,
+			lists: 1,
+		});
+		update = setState;
+
+		return (
+			<Box flexDirection="column">
+				<Box
+					accessibilityFocused={!state.isAtItem}
+					aria-role="combobox"
+					aria-label="Search"
+					aria-valuetext="re"
+					aria-state={{expanded: state.isOpen}}
+				>
+					<Text>re</Text>
+				</Box>
+				{Array.from({length: state.lists}, (_, index) => (
+					<Box key={index} aria-role="listbox" aria-label={`List ${index}`}>
+						<Box
+							accessibilityFocused={state.isAtItem && index === 0}
+							aria-role="option"
+						>
+							<Text>Red</Text>
+						</Box>
+					</Box>
+				))}
+			</Box>
+		);
+	}
+
+	const app = start(t, <Search />);
+	await app.send(support + demand);
+	// An update only has the nodes that changed.
+	const latest = (role: string) =>
+		app
+			.updates()
+			.flatMap(({nodes}) => nodes ?? [])
+			.findLast((node: {role: string}) => node.role === role);
+	const controls = async (state: Parameters<typeof update>[0]) => {
+		update(state);
+		await app.send('');
+		return latest('combobox').controls;
+	};
+
+	const list = latest('listbox').id;
+	t.assert.deepStrictEqual(latest('combobox').controls, [list]);
+	const option = latest('option').id;
+	t.assert.deepStrictEqual(
+		await controls({isOpen: true, isAtItem: true, lists: 1}),
+		[list],
+	);
+	t.assert.strictEqual(app.updates().at(-1)!.focus, option);
+	t.assert.strictEqual(
+		await controls({isOpen: true, isAtItem: false, lists: 2}),
+		undefined,
+	);
+	t.assert.deepStrictEqual(
+		await controls({isOpen: true, isAtItem: false, lists: 1}),
+		[list],
+	);
+	t.assert.strictEqual(
+		await controls({isOpen: false, isAtItem: false, lists: 1}),
+		undefined,
+	);
+});
+
 test('osc508 - leaves drawings out of the text', async (t: TestContext) => {
 	const app = start(
 		t,
