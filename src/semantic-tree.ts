@@ -126,7 +126,12 @@ const intersect = (first: Rect, second: Rect): Rect => ({
 
 const isEmpty = ({x1, y1, x2, y2}: Rect): boolean => !(x1 < x2 && y1 < y2);
 
-const toBounds = ({x1, y1, x2, y2}: Rect): Bounds => [x1, y1, x2 - x1, y2 - y1];
+const toBounds = ({x1, y1, x2, y2}: Rect): Bounds => ({
+	col: x1,
+	row: y1,
+	cols: x2 - x1,
+	rows: y2 - y1,
+});
 
 const isPlainText = (element: Element): boolean =>
 	element.role === 'text' && element.actions === undefined;
