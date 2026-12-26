@@ -14,6 +14,7 @@ import {type CursorPosition} from '../log-update.js';
 import {
 	createInputParser,
 	isCompleteControlSequence,
+	isOscSequence,
 	type InputEvent,
 } from '../input-parser.js';
 import parseKeypress from '../parse-keypress.js';
@@ -47,6 +48,8 @@ type Props = {
 	readonly onSuspendTerminal: SuspendTerminal;
 	readonly onKittyQueryResponse: () => void;
 	readonly onInputReady: () => void;
+	// Returns whether the sequence was for Ink itself.
+	readonly onTerminalSequence: (sequence: string) => boolean;
 	readonly onRawModeDisable: () => void;
 	readonly onRegisterInputControl: (
 		pauseInput: () => void,
@@ -92,6 +95,7 @@ function App({
 	onSuspendTerminal,
 	onKittyQueryResponse,
 	onInputReady,
+	onTerminalSequence,
 	onRawModeDisable,
 	onRegisterInputControl,
 	setCursorPosition,
@@ -127,6 +131,8 @@ function App({
 	const pendingInputFlushRef = useRef<NodeJS.Timeout | undefined>(undefined);
 	// Small delay to let chunked escape sequences complete before flushing as literal input.
 	const pendingInputFlushDelayMilliseconds = 20;
+	// A message from the terminal can be long, and stall on the way. No key starts like one, so waiting longer for the rest holds nothing up.
+	const pendingTerminalMessageFlushDelayMilliseconds = 1000;
 
 	const clearPendingInputFlush = useCallback((): void => {
 		if (!pendingInputFlushRef.current) {
@@ -250,7 +256,7 @@ function App({
 		}
 
 		pendingDisableRawModeRef.current = false;
-		// Ink pops the kitty keyboard protocol here, while the tty is still raw. In a cooked tty nothing reads the key sequences, and Ctrl+C sent as one never raises `SIGINT`.
+		// Ink ends the OSC 508 session and pops the kitty keyboard protocol here, while the tty is still raw. In a cooked tty nothing reads the key sequences, and Ctrl+C sent as one never raises `SIGINT`.
 		onRawModeDisable();
 		rawModeStdin.setRawMode(false);
 		rawModeStdin.unref?.();
@@ -314,16 +320,37 @@ function App({
 
 	const schedulePendingInputFlush = useCallback((): void => {
 		clearPendingInputFlush();
-		pendingInputFlushRef.current = setTimeout(() => {
-			pendingInputFlushRef.current = undefined;
-			const pendingEscape = inputParserRef.current.flushPendingEscape();
-			if (pendingEscape === undefined || pendingEscape === '') {
-				return;
-			}
+		const isTerminalMessage =
+			inputParserRef.current.hasPendingTerminalMessage();
+		pendingInputFlushRef.current = setTimeout(
+			() => {
+				pendingInputFlushRef.current = undefined;
+				const pendingEscape = inputParserRef.current.flushPendingEscape();
+				if (
+					pendingEscape === undefined ||
+					pendingEscape === '' ||
+					// Half a message from the terminal is not something the user typed.
+					isTerminalMessage
+				) {
+					return;
+				}
 
-			emitInput(pendingEscape);
-		}, pendingInputFlushDelayMilliseconds);
+				emitInput(pendingEscape);
+			},
+			isTerminalMessage
+				? pendingTerminalMessageFlushDelayMilliseconds
+				: pendingInputFlushDelayMilliseconds,
+		);
 	}, [clearPendingInputFlush, emitInput]);
+
+	const handleTerminalSequence = useCallback(
+		(sequence: string): void => {
+			if (!onTerminalSequence(sequence)) {
+				eventEmitterRef.current.emit('sequence', sequence);
+			}
+		},
+		[onTerminalSequence],
+	);
 
 	const handleReadable = useCallback((): void => {
 		const handleInputEvent = (event: InputEvent): void => {
@@ -335,10 +362,19 @@ function App({
 					return;
 				}
 
-				// A complete CSI or SS3 sequence that maps to no key Ink can represent is not printable text. Terminal replies (focus in/out, cursor position, mouse, device attributes) and keys without a `Key` field would otherwise reach `useInput` with the ESC stripped, as if typed.
+				// A complete CSI or SS3 sequence that maps to no key Ink can represent is not printable text, and neither is an OSC sequence. Terminal replies (focus in/out, cursor position, mouse, device attributes, colors) and keys without a `Key` field would otherwise reach `useInput` with the ESC stripped, as if typed. They go to `useTerminalSequence` instead.
+				if (isOscSequence(event)) {
+					if (isCompleteControlSequence(event)) {
+						handleTerminalSequence(event);
+					}
+
+					return;
+				}
+
 				if (isCompleteControlSequence(event)) {
 					const key = parseKeypress(event);
 					if (!key.isKittyProtocol && key.name === '') {
+						handleTerminalSequence(event);
 						return;
 					}
 				}
@@ -374,6 +410,7 @@ function App({
 		clearPendingInputFlush,
 		schedulePendingInputFlush,
 		onKittyQueryResponse,
+		handleTerminalSequence,
 	]);
 
 	const attachReadableListener = useCallback((): void => {

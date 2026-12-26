@@ -2,6 +2,11 @@ import React, {forwardRef, use, type PropsWithChildren} from 'react';
 import {type Except} from 'type-fest';
 import {type Styles} from '../styles.js';
 import {type DOMElement} from '../dom.js';
+import {
+	type AriaRole,
+	type AriaState,
+	type TreeProps,
+} from '../accessibility.js';
 import {AccessibilityContext} from './AccessibilityContext.js';
 import {BackgroundContext} from './BackgroundContext.js';
 
@@ -19,41 +24,13 @@ export type Props = Except<Styles, 'textWrap'> & {
 	/**
 	The role of the element.
 	*/
-	readonly 'aria-role'?:
-		| 'button'
-		| 'checkbox'
-		| 'combobox'
-		| 'list'
-		| 'listbox'
-		| 'listitem'
-		| 'menu'
-		| 'menuitem'
-		| 'option'
-		| 'progressbar'
-		| 'radio'
-		| 'radiogroup'
-		| 'tab'
-		| 'tablist'
-		| 'table'
-		| 'textbox'
-		| 'timer'
-		| 'toolbar';
+	readonly 'aria-role'?: AriaRole;
 
 	/**
 	The state of the element.
 	*/
-	readonly 'aria-state'?: {
-		readonly busy?: boolean;
-		readonly checked?: boolean;
-		readonly disabled?: boolean;
-		readonly expanded?: boolean;
-		readonly multiline?: boolean;
-		readonly multiselectable?: boolean;
-		readonly readonly?: boolean;
-		readonly required?: boolean;
-		readonly selected?: boolean;
-	};
-};
+	readonly 'aria-state'?: AriaState;
+} & TreeProps;
 
 /**
 `<Box>` is an essential Ink component to build your layout. It's like `<div style="display: flex">` in the browser.
@@ -70,6 +47,21 @@ const Box = forwardRef<DOMElement, PropsWithChildren<Props>>(
 			'aria-hidden': ariaHidden,
 			'aria-role': role,
 			'aria-state': ariaState,
+			'aria-description': ariaDescription,
+			'aria-placeholder': ariaPlaceholder,
+			'aria-valuetext': ariaValueText,
+			'aria-valuenow': ariaValueNow,
+			'aria-valuemin': ariaValueMin,
+			'aria-valuemax': ariaValueMax,
+			'aria-posinset': ariaPosInSet,
+			'aria-setsize': ariaSetSize,
+			'aria-level': ariaLevel,
+			'aria-live': ariaLive,
+			accessibilityFocused,
+			accessibilityActive,
+			accessibilityProtected,
+			accessibilitySelection,
+			accessibilityActions,
 			...style
 		},
 		ref,
@@ -100,6 +92,25 @@ const Box = forwardRef<DOMElement, PropsWithChildren<Props>>(
 				internal_accessibility={{
 					role,
 					state: ariaState,
+					label: ariaLabel,
+					isHidden: ariaHidden,
+					tree: {
+						'aria-description': ariaDescription,
+						'aria-placeholder': ariaPlaceholder,
+						'aria-valuetext': ariaValueText,
+						'aria-valuenow': ariaValueNow,
+						'aria-valuemin': ariaValueMin,
+						'aria-valuemax': ariaValueMax,
+						'aria-posinset': ariaPosInSet,
+						'aria-setsize': ariaSetSize,
+						'aria-level': ariaLevel,
+						'aria-live': ariaLive,
+						accessibilityFocused,
+						accessibilityActive,
+						accessibilityProtected,
+						accessibilitySelection,
+						accessibilityActions,
+					},
 				}}
 			>
 				{isScreenReaderEnabled && Boolean(ariaLabel) ? (

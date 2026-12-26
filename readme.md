@@ -149,6 +149,7 @@ _(PRs welcome. Append new entries at the end. Repos must have 100+ stars and sho
 - [Hooks](#hooks)
   - [`useInput`](#useinputinputhandler-options)
   - [`usePaste`](#usepastehandler-options)
+  - [`useTerminalSequence`](#useterminalsequencehandler-options)
   - [`useApp`](#useapp)
   - [`useStdin`](#usestdin)
   - [`useStdout`](#usestdout)
@@ -1960,6 +1961,52 @@ Default: `true`
 
 Enable or disable the paste handler. Useful when multiple components use `usePaste` and only one should be active at a time.
 
+### useTerminalSequence(handler, options?)
+
+A React hook that calls `handler` with each complete escape sequence from the terminal that isn't a key press, such as the answer to a query written with [`useStdout`](#usestdout). Ink drops these otherwise, so `useInput` handlers never see them.
+
+```jsx
+import {useEffect} from 'react';
+import {useStdout, useTerminalSequence} from 'ink';
+
+const Background = () => {
+	const {stdout} = useStdout();
+
+	useTerminalSequence(sequence => {
+		if (sequence.startsWith('\u001B]11;')) {
+			// The terminal's background color
+		}
+	});
+
+	useEffect(() => {
+		stdout.write('\u001B]11;?\u0007');
+	}, [stdout]);
+
+	return …
+};
+```
+
+#### handler(sequence)
+
+Type: `Function`
+
+##### sequence
+
+Type: `string`
+
+The whole sequence, starting with ESC: a CSI or SS3 sequence that stands for no key, or an OSC sequence with its terminator (BEL or `ESC \`). Mouse reports and focus events arrive here too, if your app has turned them on.
+
+#### options
+
+Type: `object`
+
+##### isActive
+
+Type: `boolean`\
+Default: `true`
+
+Enable or disable the handler.
+
 ### useApp()
 
 A React hook that returns app lifecycle methods.
@@ -2731,6 +2778,13 @@ Default: `process.env['INK_SCREEN_READER'] === 'true'`
 
 Enable screen reader support. See [Screen Reader Support](#screen-reader-support).
 
+###### osc508
+
+Type: `boolean | {name?: string}`\
+Default: `process.env['INK_OSC508'] === 'true'`
+
+Describe the app to terminals that support [OSC 508](https://osc508.github.io), for screen readers and agents. `name` is what the app is called, and defaults to the name of the script. See [Trees for screen readers and agents](#trees-for-screen-readers-and-agents).
+
 ###### debug
 
 Type: `boolean`\
@@ -3199,6 +3253,38 @@ When building custom components, it's important to keep accessibility in mind. W
 - **Leverage ARIA props:** For components that have a specific role (e.g., a checkbox or button), use the `aria-role`, `aria-state`, and `aria-label` props on `<Box>` and `<Text>` to provide semantic meaning to screen readers.
 
 For a practical example of building an accessible component, see the [ARIA example](/examples/aria/aria.tsx).
+
+### Trees for screen readers and agents
+
+`isScreenReaderEnabled` changes what your app prints. With the [`osc508`](#osc508) option, your app looks the same, and Ink also describes it to the terminal as a tree of controls. Terminals that support [OSC 508](https://osc508.github.io) pass that on to screen readers such as VoiceOver, and to agents, which can act on the controls too.
+
+```jsx
+import {render, Box, Text} from 'ink';
+
+const Confirm = ({onConfirm}) => (
+	<Box aria-role="button" accessibilityActions={{click: onConfirm}}>
+		<Text>Confirm</Text>
+	</Box>
+);
+
+render(<Confirm />, {osc508: {name: 'my-app'}});
+```
+
+Ink builds the tree from the same `aria-*` props as above, the text, and where everything is on screen. A `<Box>` without any of these props is only layout, and is left out. So are box-drawing, block and geometric characters, which draw borders and bars, and the braille characters that spinners are made of. Give any other decoration, such as a `❯` in front of the selected option, `aria-hidden`, or give the element an `aria-label`. Nothing is sent to terminals without support, or while nothing reads the tree. Ink listens to the terminal while an input hook such as [`useInput`](#useinputinputhandler-options) is active.
+
+These props of `<Box>` are only used for the tree:
+
+- `aria-description`, `aria-placeholder`, `aria-level` and `aria-live`, as in ARIA.
+- `aria-valuetext`: The element's value, such as what is typed in a text field. Without it, a text field or `status` gets the text inside it.
+- `aria-valuenow`, `aria-valuemin` and `aria-valuemax`: The value of a progress bar or slider.
+- `aria-posinset` and `aria-setsize`: The place in a longer list that your app renders a part of. Ink counts otherwise.
+- `accessibilityFocused`: The user's attention is here. Without it, it's on the selected option or list item.
+- `accessibilityActive`: The current item of the text field with `accessibilityFocused`, such as the highlighted result of a search. Leave the focus on the field while the user types in it, or screen readers won't echo what they type. If no item is current until the user goes to one, give the item `accessibilityFocused` instead, and return it to the field on the next edit.
+- `accessibilitySelection`: The caret or selection in a text field, as `{anchor, focus}` indexes into `aria-valuetext`.
+- `accessibilityProtected`: The field holds a secret, and its value is never sent.
+- `accessibilityActions`: What can be done to the element, as functions to call: `click`, `focus`, `expand`, `collapse`, `increment`, `decrement`, `dismiss`, `scrollUp`, `scrollDown`, `setValue(value)` and `setSelection({anchor, focus})`. Do what the matching key press would.
+
+See the [OSC 508 example](/examples/osc508/osc508.tsx).
 
 ## Useful Components
 

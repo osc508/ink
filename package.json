@@ -56,6 +56,7 @@
 		"es-toolkit": "^1.52.0",
 		"indent-string": "^5.0.0",
 		"is-in-ci": "^2.0.0",
+		"osc508": "file:../typescript",
 		"patch-console": "^2.0.0",
 		"react-reconciler": "^0.34.0",
 		"signal-exit": "^3.0.7",
