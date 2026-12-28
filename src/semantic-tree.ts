@@ -431,7 +431,7 @@ export const buildSemanticTree = (
 			readonly: state.readonly,
 			required: state.required,
 			selected: state.selected,
-			protected: isProtected,
+			secret: isProtected,
 			num: tree['aria-valuenow'],
 			min: tree['aria-valuemin'],
 			max: tree['aria-valuemax'],

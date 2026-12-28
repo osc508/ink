@@ -213,7 +213,7 @@ test('osc508 - builds the tree from aria props and text', async (t: TestContext)
 			],
 		},
 		{role: 'status', value: '2 colors'},
-		{role: 'textbox', label: 'Password', protected: true},
+		{role: 'textbox', label: 'Password', secret: true},
 	]);
 	t.assert.doesNotMatch(JSON.stringify(app.updates()), /hunter2/);
 });
@@ -258,7 +258,7 @@ test('osc508 - a text field keeps the focus and names its current item', async (
 	const find = (role: string) =>
 		update.nodes.find((node: {role: string}) => node.role === role);
 	t.assert.strictEqual(update.focus, find('combobox').id);
-	t.assert.strictEqual(find('combobox').active, find('option').id);
+	t.assert.strictEqual(find('combobox').active_descendant, find('option').id);
 	t.assert.deepStrictEqual(find('combobox').controls, [find('listbox').id]);
 
 	close();
@@ -267,7 +267,7 @@ test('osc508 - a text field keeps the focus and names its current item', async (
 		.updates()
 		.at(-1)!
 		.nodes.find((node: {role: string}) => node.role === 'combobox');
-	t.assert.strictEqual(field.active, undefined);
+	t.assert.strictEqual(field.active_descendant, undefined);
 	t.assert.strictEqual(field.controls, undefined);
 });
 
