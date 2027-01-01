@@ -12,7 +12,7 @@ import {
 import squashTextNodes from './squash-text-nodes.js';
 import {normalizeContentOffset} from './render-node-to-output.js';
 import {type DOMElement, type DOMNode} from './dom.js';
-import {type AccessibilityActions} from './accessibility.js';
+import {type AccessibilityActions, type TreeProps} from './accessibility.js';
 
 /**
 A rectangle of cells, from its top left corner up to but not including the bottom right one.
@@ -39,6 +39,8 @@ const actionNames: Record<keyof AccessibilityActions, ActionName> = {
 	increment: 'increment',
 	decrement: 'decrement',
 	dismiss: 'dismiss',
+	scrollIntoView: 'scroll_into_view',
+	showContextMenu: 'show_context_menu',
 	scrollUp: 'scroll_up',
 	scrollDown: 'scroll_down',
 	setValue: 'set_value',
@@ -89,6 +91,13 @@ const rolesInSets = new Set<Role>([
 	'treeitem',
 ]);
 
+const cellRoles = new Set<Role>([
+	'cell',
+	'columnheader',
+	'gridcell',
+	'rowheader',
+]);
+
 const textFieldRoles = new Set<Role>(['combobox', 'searchbox', 'textbox']);
 
 const listRoles = new Set<Role>(['grid', 'list', 'listbox', 'menu', 'tree']);
@@ -125,6 +134,10 @@ const toBounds = ({x1, y1, x2, y2}: Rect): Bounds => ({
 	cols: x2 - x1,
 	rows: y2 - y1,
 });
+
+// ARIA counts rows and columns from 1, and OSC 508 from 0.
+const fromZero = (index: number | undefined): number | undefined =>
+	index === undefined ? undefined : index - 1;
 
 const isPlainText = (element: Element): boolean =>
 	element.role === 'text' && element.actions === undefined;
@@ -164,7 +177,7 @@ const setActive = (
 	}
 
 	field.activeDescendant = active;
-	field.controls = list === undefined ? undefined : [list];
+	field.controls = list === undefined ? field.controls : [list];
 };
 
 /**
@@ -195,6 +208,95 @@ const setControls = (root: Element): void => {
 	if (comboboxes.length === 1 && lists.length === 1) {
 		comboboxes[0]!.controls ??= lists;
 	}
+};
+
+/**
+Turn the `id`s in `aria-controls`, `aria-describedby` and `aria-labelledby` into keys. An `id` that isn't in the tree, because what it names is off screen or not rendered, is left out.
+*/
+const setRelations = (
+	root: Element,
+	related: ReadonlyMap<string, TreeProps>,
+): void => {
+	const elements: Element[] = [];
+	const keysById = new Map<string, string>();
+	const visit = (element: Element): void => {
+		elements.push(element);
+		const id = related.get(element.key ?? '')?.id;
+		if (id !== undefined && element.key !== undefined) {
+			keysById.set(id, element.key);
+		}
+
+		for (const child of element.children ?? []) {
+			visit(child);
+		}
+	};
+
+	visit(root);
+
+	const resolve = (ids: string | undefined): string[] | undefined => {
+		const found = (ids ?? '')
+			.split(/\s+/u)
+			.map(id => keysById.get(id))
+			.filter(key => key !== undefined);
+		return found.length > 0 ? found : undefined;
+	};
+
+	for (const element of elements) {
+		const props = related.get(element.key ?? '');
+		element.controls ??= resolve(props?.['aria-controls']);
+		element.describedBy = resolve(props?.['aria-describedby']);
+		element.labelledBy = resolve(props?.['aria-labelledby']);
+	}
+};
+
+/**
+Number the cells of a row, and return how many columns it takes.
+*/
+const numberRow = (row: Element, children: readonly Element[]): number => {
+	let cols = 0;
+	for (const cell of children) {
+		if (!cellRoles.has(cell.role)) {
+			continue;
+		}
+
+		cell.row ??= row.row;
+		cell.col ??= cols;
+		cols = cell.col + 1;
+	}
+
+	return cols;
+};
+
+/**
+Number the rows and cells of a table that don't say where they are, and count them if the table doesn't say how many there are.
+
+`allChildren` has the children of an element with the ones that are scrolled out of view, which count too.
+*/
+const numberCells = (
+	table: Element,
+	allChildren: WeakMap<Element, readonly Element[]>,
+): void => {
+	const rows = (allChildren.get(table) ?? []).flatMap(child =>
+		child.role === 'rowgroup' ? (allChildren.get(child) ?? []) : [child],
+	);
+	let rowCount = 0;
+	let colCount = 0;
+	for (const row of rows) {
+		if (row.role !== 'row') {
+			continue;
+		}
+
+		row.row ??= rowCount;
+		rowCount = row.row + 1;
+		colCount = Math.max(colCount, numberRow(row, allChildren.get(row) ?? []));
+	}
+
+	if (rowCount === 0) {
+		return;
+	}
+
+	table.rows ??= rowCount;
+	table.cols ??= colCount;
 };
 
 /**
@@ -239,10 +341,18 @@ const act = (node: DOMElement, action: Action) => {
 			break;
 		}
 
-		// Ink doesn't offer these.
-		case 'scroll_into_view':
-		case 'show_context_menu':
+		case 'scroll_into_view': {
+			actions?.scrollIntoView?.();
+			break;
+		}
+
+		case 'show_context_menu': {
+			actions?.showContextMenu?.();
+			break;
+		}
+
 		case 'custom': {
+			tree?.accessibilityCustomActions?.[action.customId - 1]?.onAction();
 			break;
 		}
 	}
@@ -259,6 +369,8 @@ export const buildSemanticTree = (
 	viewport: Rect,
 ): SemanticTree => {
 	const offscreen = new WeakSet<Element>();
+	const allChildren = new WeakMap<Element, readonly Element[]>();
+	const related = new Map<string, TreeProps>();
 	let documentDepth = 0;
 	let focus: string | undefined;
 	let selected: string | undefined;
@@ -292,10 +404,12 @@ export const buildSemanticTree = (
 		}
 
 		const key = getKey(node);
+		const lang = node.internal_accessibility?.tree?.lang;
 		return splitText(text).map((part, index) => ({
 			key: index === 0 ? key : `${key}/${index}`,
 			role: 'text',
 			label: part,
+			lang,
 			bounds,
 		}));
 	};
@@ -406,6 +520,8 @@ export const buildSemanticTree = (
 		)
 			.filter(([, handler]) => handler !== undefined)
 			.map(([action]) => actionNames[action as keyof AccessibilityActions]);
+		const customActions =
+			state.disabled === true ? [] : (tree.accessibilityCustomActions ?? []);
 
 		// Boxes that are only there for the layout are not part of the tree.
 		if (
@@ -414,7 +530,9 @@ export const buildSemanticTree = (
 			tree['aria-live'] === undefined &&
 			tree.accessibilityFocused !== true &&
 			tree.accessibilityActive !== true &&
-			actions.length === 0
+			tree.id === undefined &&
+			actions.length === 0 &&
+			customActions.length === 0
 		) {
 			return children;
 		}
@@ -427,7 +545,11 @@ export const buildSemanticTree = (
 			.join(' ');
 		const controls = children.filter(child => !isPlainText(child));
 		const effectiveRole: Role =
-			role ?? (isLabelled && controls.length === 0 ? 'text' : 'group');
+			role ??
+			((isLabelled || (text !== '' && tree.id !== undefined)) &&
+			controls.length === 0
+				? 'text'
+				: 'group');
 		const isNamedByContent = rolesNamedByContent.has(effectiveRole);
 		const isValuedByContent = rolesValuedByContent.has(effectiveRole);
 		const isProtected = tree.accessibilityProtected === true;
@@ -436,6 +558,8 @@ export const buildSemanticTree = (
 			(isValuedByContent && !isProtected && text !== '' ? text : undefined);
 		const selection = tree.accessibilitySelection;
 
+		const ownChildren =
+			isNamedByContent || isValuedByContent ? controls : children;
 		const element: Element = {
 			key,
 			role: effectiveRole,
@@ -443,6 +567,7 @@ export const buildSemanticTree = (
 			value,
 			description: tree['aria-description'],
 			placeholder: tree['aria-placeholder'],
+			lang: tree.lang,
 			busy: state.busy,
 			checked: state.checked,
 			disabled: state.disabled,
@@ -458,12 +583,24 @@ export const buildSemanticTree = (
 			num: tree['aria-valuenow'],
 			min: tree['aria-valuemin'],
 			max: tree['aria-valuemax'],
+			step: tree.accessibilityStep,
 			pos: tree['aria-posinset'],
 			size: tree['aria-setsize'],
 			level: tree['aria-level'],
+			rows: tree['aria-rowcount'],
+			cols: tree['aria-colcount'],
+			row: fromZero(tree['aria-rowindex']),
+			col: fromZero(tree['aria-colindex']),
 			hasPopup: tree['aria-haspopup'],
 			live: tree['aria-live'],
 			actions: actions.length > 0 ? actions : undefined,
+			customActions:
+				customActions.length > 0
+					? customActions.map((action, index) => ({
+							id: index + 1,
+							label: action.label,
+						}))
+					: undefined,
 			onAction(action) {
 				act(node, action);
 			},
@@ -476,10 +613,14 @@ export const buildSemanticTree = (
 					: undefined,
 			bounds: place(visibleRect),
 			// The text of these is already in their name or value.
-			children: countAndDropOffscreen(
-				isNamedByContent || isValuedByContent ? controls : children,
-			),
+			children: countAndDropOffscreen(ownChildren),
 		};
+		allChildren.set(element, ownChildren);
+		if (effectiveRole === 'table' || effectiveRole === 'grid') {
+			numberCells(element, allChildren);
+		}
+
+		related.set(key, tree);
 
 		// Empty boxes, such as a status with nothing to say yet, are not off screen.
 		// A document is there to be read from start to end, so all of it stays.
@@ -517,6 +658,7 @@ export const buildSemanticTree = (
 		setActive(root, focus, active);
 	}
 
+	setRelations(root, related);
 	setControls(root);
 
 	return {

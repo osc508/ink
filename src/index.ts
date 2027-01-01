@@ -45,6 +45,7 @@ export type {ElementMetrics} from './measure-element.js';
 export type {DOMElement} from './dom.js';
 export type {
 	AccessibilityActions,
+	AccessibilityCustomAction,
 	AccessibilitySelection,
 } from './accessibility.js';
 export {kittyFlags, kittyModifiers} from './kitty-keyboard.js';

@@ -590,6 +590,105 @@ test('osc508 - runs actions with the current props', async (t: TestContext) => {
 	t.assert.strictEqual(app.find('role', 'textbox')['value'], 'new');
 });
 
+test('osc508 - numbers the rows and cells of a table', async (t: TestContext) => {
+	const app = start(
+		t,
+		<Box aria-role="table" aria-rowcount={50} flexDirection="column">
+			<Box aria-role="row">
+				<Box aria-role="columnheader">
+					<Text>Name</Text>
+				</Box>
+				<Box aria-role="columnheader">
+					<Text>Size</Text>
+				</Box>
+			</Box>
+			<Box aria-role="row" aria-rowindex={8}>
+				<Box aria-role="cell">
+					<Text>app.ts</Text>
+				</Box>
+				<Box aria-role="cell">
+					<Text>2 KB</Text>
+				</Box>
+			</Box>
+		</Box>,
+	);
+	await app.send(support + demand);
+
+	const table = app.find('role', 'table');
+	t.assert.deepStrictEqual([table['rows'], table['cols']], [50, 2]);
+	const size = app.find('label', 'Size');
+	t.assert.deepStrictEqual([size['row'], size['col']], [0, 1]);
+	const cell = app.find('label', '2 KB');
+	t.assert.deepStrictEqual([cell['row'], cell['col']], [7, 1]);
+});
+
+test('osc508 - connects elements by id, and leaves out ids that are not there', async (t: TestContext) => {
+	const app = start(
+		t,
+		<Box flexDirection="column">
+			<Box id="title">
+				<Text>Files</Text>
+			</Box>
+			<Box aria-role="list" id="files" aria-labelledby="title" />
+			<Box
+				aria-role="searchbox"
+				aria-label="Filter"
+				aria-controls="files gone"
+				aria-describedby="gone"
+				aria-state={{invalid: true}}
+			/>
+		</Box>,
+	);
+	await app.send(support + demand);
+
+	const title = app.find('label', 'Files');
+	t.assert.strictEqual(title.role, 'text');
+	const list = app.find('role', 'list');
+	t.assert.deepStrictEqual(list['labelled_by'], [title.id]);
+	const field = app.find('role', 'searchbox');
+	t.assert.deepStrictEqual(field['controls'], [list.id]);
+	t.assert.strictEqual(field['described_by'], undefined);
+});
+
+test('osc508 - says the step and the language, and runs custom actions', async (t: TestContext) => {
+	const done: string[] = [];
+	const app = start(
+		t,
+		<Box flexDirection="column">
+			<Box
+				aria-role="slider"
+				aria-label="Volume"
+				aria-valuenow={10}
+				accessibilityStep={5}
+				accessibilityActions={{
+					showContextMenu() {
+						done.push('menu');
+					},
+				}}
+				accessibilityCustomActions={[
+					{
+						label: 'Mute',
+						onAction() {
+							done.push('mute');
+						},
+					},
+				]}
+			/>
+			<Text lang="fr">Bonjour</Text>
+		</Box>,
+	);
+	await app.send(support + demand);
+
+	const slider = app.find('role', 'slider');
+	t.assert.strictEqual(slider['step'], 5);
+	t.assert.deepStrictEqual(slider['custom_actions'], [{id: 1, label: 'Mute'}]);
+	t.assert.strictEqual(app.find('label', 'Bonjour')['lang'], 'fr');
+
+	await app.send(`\u{1B}[?508;4;0;${slider.id};10y`);
+	await app.send(`\u{1B}[?508;4;0;${slider.id};12;1y`);
+	t.assert.deepStrictEqual(done, ['menu', 'mute']);
+});
+
 test('osc508 - a disabled element offers no actions', async (t: TestContext) => {
 	const app = start(
 		t,

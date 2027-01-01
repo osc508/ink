@@ -3278,12 +3278,17 @@ These props of `<Box>` are only used for the tree:
 - `aria-haspopup`: What the element opens: `menu`, `listbox`, `tree`, `grid` or `dialog`. Without it, screen readers don't say that a button opens a menu.
 - `aria-valuetext`: The element's value, such as what is typed in a text field. Without it, a text field or `status` gets the text inside it.
 - `aria-valuenow`, `aria-valuemin` and `aria-valuemax`: The value of a progress bar or slider.
+- `accessibilityStep`: How much one `increment` or `decrement` changes `aria-valuenow`.
+- `aria-rowcount`, `aria-colcount`, `aria-rowindex` and `aria-colindex`: The size of a `table` or `grid`, and the place of a `row` or cell in it, from 1. Ink counts otherwise.
+- `id`: A name for the element that `aria-controls`, `aria-describedby` and `aria-labelledby` of other elements can use, as in ARIA.
+- `lang`: The language of the text, such as `fr`. `<Text>` takes it too.
 - `aria-posinset` and `aria-setsize`: The place in a longer list that your app renders a part of. Ink counts otherwise.
 - `accessibilityFocused`: The user's attention is here. Without it, it's on the selected option or list item.
 - `accessibilityActive`: The current item of the text field with `accessibilityFocused`, such as the highlighted result of a search. Leave the focus on the field while the user types in it, or screen readers won't echo what they type. If no item is current until the user goes to one, give the item `accessibilityFocused` instead, and return it to the field on the next edit.
 - `accessibilitySelection`: The caret or selection in a text field, as `{anchor, focus}` indexes into `aria-valuetext`.
 - `accessibilityProtected`: The field holds a secret, and its value is never sent.
-- `accessibilityActions`: What can be done to the element, as functions to call: `click`, `focus`, `expand`, `collapse`, `increment`, `decrement`, `dismiss`, `scrollUp`, `scrollDown`, `setValue(value)` and `setSelection({anchor, focus})`. Do what the matching key press would.
+- `accessibilityActions`: What can be done to the element, as functions to call: `click`, `focus`, `expand`, `collapse`, `increment`, `decrement`, `dismiss`, `showContextMenu`, `scrollIntoView`, `scrollUp`, `scrollDown`, `setValue(value)` and `setSelection({anchor, focus})`. Do what the matching key press would.
+- `accessibilityCustomActions`: Anything else that can be done to the element, as a list of `{label, onAction}`.
 
 See the [OSC 508 example](/examples/osc508/osc508.tsx).
 
