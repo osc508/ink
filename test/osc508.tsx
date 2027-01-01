@@ -658,6 +658,7 @@ test('osc508 - says the step and the language, and runs custom actions', async (
 			<Box
 				aria-role="slider"
 				aria-label="Volume"
+				aria-orientation="vertical"
 				aria-valuenow={10}
 				accessibilityStep={5}
 				accessibilityActions={{
@@ -681,6 +682,7 @@ test('osc508 - says the step and the language, and runs custom actions', async (
 
 	const slider = app.find('role', 'slider');
 	t.assert.strictEqual(slider['step'], 5);
+	t.assert.strictEqual(slider['orientation'], 'vertical');
 	t.assert.deepStrictEqual(slider['custom_actions'], [{id: 1, label: 'Mute'}]);
 	t.assert.strictEqual(app.find('label', 'Bonjour')['lang'], 'fr');
 

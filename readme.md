@@ -3280,6 +3280,7 @@ These props of `<Box>` are only used for the tree:
 - `aria-valuenow`, `aria-valuemin` and `aria-valuemax`: The value of a progress bar or slider.
 - `accessibilityStep`: How much one `increment` or `decrement` changes `aria-valuenow`.
 - `aria-rowcount`, `aria-colcount`, `aria-rowindex` and `aria-colindex`: The size of a `table` or `grid`, and the place of a `row` or cell in it, from 1. Ink counts otherwise.
+- `aria-orientation`: `horizontal` or `vertical`, if the element runs another way than is usual for its role. It tells people which arrow keys to press.
 - `id`: A name for the element that `aria-controls`, `aria-describedby` and `aria-labelledby` of other elements can use, as in ARIA.
 - `lang`: The language of the text, such as `fr`. `<Text>` takes it too.
 - `aria-posinset` and `aria-setsize`: The place in a longer list that your app renders a part of. Ink counts otherwise.

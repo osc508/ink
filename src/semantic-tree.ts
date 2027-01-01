@@ -591,6 +591,7 @@ export const buildSemanticTree = (
 			cols: tree['aria-colcount'],
 			row: fromZero(tree['aria-rowindex']),
 			col: fromZero(tree['aria-colindex']),
+			orientation: tree['aria-orientation'],
 			hasPopup: tree['aria-haspopup'],
 			live: tree['aria-live'],
 			actions: actions.length > 0 ? actions : undefined,

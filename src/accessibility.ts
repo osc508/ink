@@ -107,6 +107,11 @@ export type TreeProps = {
 	readonly 'aria-valuetext'?: string;
 
 	/**
+	Which way the element runs, if that isn't the usual way for its role, such as `vertical` for a list of tabs at the side. It tells people which arrow keys to press. Sliders, tab lists, toolbars, menu bars and separators are usually horizontal, and scroll bars, list boxes, menus and trees vertical. Radio groups have no usual way.
+	*/
+	readonly 'aria-orientation'?: 'horizontal' | 'vertical';
+
+	/**
 	The value of a progress bar, slider, meter or spin button.
 	*/
 	readonly 'aria-valuenow'?: number;
