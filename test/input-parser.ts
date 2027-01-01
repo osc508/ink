@@ -638,3 +638,63 @@ test('isCompleteControlSequence rejects partial sequences and escaped code point
 		);
 	}
 });
+
+test('keeps OSC sequences whole, with either terminator', (t: TestContext) => {
+	const set = '\u{1B}]508;t=action:node=2:do=set_value;eyJ2IjoxfQ\u{1B}\\';
+	const color = '\u{1B}]11;rgb:0000/0000/0000\u{7}';
+	t.assert.deepStrictEqual(parseChunks([`a${set}b${color}\u{1B}[A`]), [
+		'a',
+		set,
+		'b',
+		color,
+		'\u{1B}[A',
+	]);
+});
+
+test('keeps an OSC sequence whole wherever it is split', (t: TestContext) => {
+	const sequence = '\u{1B}]508;t=action;eyJ2IjoxfQ\u{1B}\\';
+	for (let index = 1; index < sequence.length; index++) {
+		t.assert.deepStrictEqual(
+			parseChunks([sequence.slice(0, index), `${sequence.slice(index)}x`]),
+			[sequence, 'x'],
+		);
+	}
+});
+
+test('leaves Alt+] and what is typed after it alone', (t: TestContext) => {
+	t.assert.deepStrictEqual(parseChunks(['\u{1B}]hello']), ['\u{1B}]', 'hello']);
+
+	const parser = createInputParser();
+	t.assert.deepStrictEqual(parser.push('\u{1B}]'), []);
+	t.assert.strictEqual(parser.hasPendingEscape(), true);
+	t.assert.strictEqual(parser.hasPendingTerminalMessage(), false);
+	t.assert.strictEqual(parser.flushPendingEscape(), '\u{1B}]');
+});
+
+test('a control character cuts an OSC sequence short and stays a key', (t: TestContext) => {
+	t.assert.deepStrictEqual(parseChunks(['\u{1B}]508;abc\u{3}d']), [
+		'\u{1B}]508;abc',
+		'\u{3}',
+		'd',
+	]);
+	t.assert.deepStrictEqual(parseChunks(['\u{1B}]508;abc\u{1B}[A']), [
+		'\u{1B}]508;abc',
+		'\u{1B}[A',
+	]);
+	t.assert.strictEqual(isCompleteControlSequence('\u{1B}]508;abc'), false);
+	t.assert.strictEqual(isCompleteControlSequence('\u{1B}]508;abc\u{7}'), true);
+});
+
+test('tells half a message from the terminal from half a key', (t: TestContext) => {
+	for (const [pending, isMessage] of [
+		['\u{1B}]5', true],
+		['\u{1B}]508;abc\u{1B}', true],
+		['\u{1B}[?508;', true],
+		['\u{1B}[1;', false],
+		['\u{1B}', false],
+	] as const) {
+		const parser = createInputParser();
+		parser.push(pending);
+		t.assert.strictEqual(parser.hasPendingTerminalMessage(), isMessage);
+	}
+});

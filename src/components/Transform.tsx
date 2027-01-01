@@ -39,6 +39,7 @@ export default function Transform({
 		<ink-text
 			style={{flexGrow: 0, flexShrink: 1, flexDirection: 'row'}}
 			internal_transform={isScreenReaderEnabled ? undefined : transform}
+			internal_accessibility={{label: accessibilityLabel}}
 		>
 			{childrenOrAccessibilityLabel}
 		</ink-text>

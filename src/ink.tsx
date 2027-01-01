@@ -1,3 +1,4 @@
+import path from 'node:path';
 import process from 'node:process';
 import React, {type ReactNode} from 'react';
 import throttle from 'es-toolkit/compat/throttle';
@@ -33,6 +34,8 @@ import {
 	resolveFlags,
 } from './kitty-keyboard.js';
 import {isTty, type OutputStream} from './stream.js';
+import Osc508, {type Frame} from './osc508.js';
+import {buildSemanticTree} from './semantic-tree.js';
 
 const noop = () => {};
 
@@ -230,6 +233,11 @@ export type Options = {
 	kittyKeyboard?: KittyKeyboardOptions;
 
 	/**
+	@see {@link RenderOptions.osc508}
+	*/
+	osc508?: boolean | {readonly name?: string};
+
+	/**
 	Override automatic interactive mode detection.
 
 	By default, Ink detects whether the environment is interactive based on CI detection (via [`is-in-ci`](https://github.com/sindresorhus/is-in-ci)) and `stdout.isTTY`. Most users should not need to set this.
@@ -320,6 +328,13 @@ export default class Ink {
 	// mode and bracketed paste state.
 	private pauseInput?: () => void;
 	private resumeInput?: () => void;
+	private readonly osc508?: Osc508;
+	// The height of the frame being written or on screen, for the tree that describes it.
+	private frameHeight = 0;
+	// Set until the tree of the frame being written has been sent.
+	private isTreePending = false;
+	// Set once output that isn't part of the frame has been written above it.
+	private hasWrittenAboveFrame = false;
 
 	/**
 	Whether this instance is using concurrent rendering mode.
@@ -385,6 +400,8 @@ export default class Ink {
 
 	// Same stability requirement as `handleKittyQueryResponse`.
 	handleInputReady = (): void => {
+		this.osc508?.resume();
+
 		if (!this.pendingKittyFlags) {
 			this.enableKittyProtocol();
 			return;
@@ -395,7 +412,17 @@ export default class Ink {
 		this.confirmKittySupport(flags);
 	};
 
+	// Same stability requirement as `handleKittyQueryResponse`.
+	handleTerminalSequence = (sequence: string): boolean =>
+		this.osc508?.receive(sequence) ?? false;
+
 	// Same stability requirement as `handleKittyQueryResponse`. App calls this right before it turns raw mode off.
+	handleRawModeDisable = (): void => {
+		this.osc508?.suspend();
+		this.disableKittyProtocol();
+	};
+
+	// Stops the terminal from sending keys in the kitty format, which nothing decodes while raw mode is off.
 	disableKittyProtocol = (): void => {
 		if (
 			!this.kittyProtocolEnabled ||
@@ -554,12 +581,16 @@ export default class Ink {
 		// A paint requested from inside this one, for example by a `rerender()` in a stdout write, waits until it is done.
 		const wasPainting = this.isPainting;
 		this.isPainting = true;
+		this.frameHeight = outputHeight;
+		this.isTreePending = true;
 		try {
 			this.renderFrame(
 				output,
 				outputHeight,
 				pendingStaticOutput + staticOutput,
 			);
+			// The tree can change without the text.
+			this.publishTree();
 			this.options.onRender?.({renderTime});
 		} finally {
 			this.isPainting = wasPainting;
@@ -641,6 +672,10 @@ export default class Ink {
 
 						this.log(output);
 
+						if (shouldWrite) {
+							this.publishTree();
+						}
+
 						if (shouldSync && shouldWrite) {
 							this.options.stdout.write(esu);
 						}
@@ -715,6 +750,7 @@ export default class Ink {
 		}
 
 		this.initKittyKeyboard();
+		this.osc508 = this.createOsc508();
 
 		this.exitPromise = new Promise((resolve, reject) => {
 			this.resolveExitPromise = resolve;
@@ -883,6 +919,7 @@ export default class Ink {
 
 		if (hasStaticOutput) {
 			this.hasRenderedStaticOutput = true;
+			this.hasWrittenAboveFrame = true;
 
 			if (this.alternateScreen) {
 				this.fullStaticOutput += staticOutput;
@@ -1045,6 +1082,7 @@ export default class Ink {
 			this.lastOutputToRender = outputToRender;
 			this.lastOutputHeight = outputHeight;
 			this.log.sync(outputToRender);
+			this.publishTree();
 
 			if (shouldSync) {
 				this.options.stdout.write(esu);
@@ -1063,6 +1101,7 @@ export default class Ink {
 			this.log.clear();
 			this.options.stdout.write(staticOutput);
 			this.log(outputToRender);
+			this.publishTree();
 
 			if (shouldSync) {
 				this.options.stdout.write(esu);
@@ -1075,6 +1114,95 @@ export default class Ink {
 		this.lastOutput = output;
 		this.lastOutputToRender = outputToRender;
 		this.lastOutputHeight = outputHeight;
+	}
+
+	private createOsc508(): Osc508 | undefined {
+		const {
+			stdin,
+			stdout,
+			debug,
+			osc508 = process.env['INK_OSC508'] === 'true',
+		} = this.options;
+		if (
+			osc508 === false ||
+			debug ||
+			!this.interactive ||
+			!stdout.isTTY ||
+			!isTty(stdin) ||
+			// Screen reader output is laid out as text, so there are no positions to describe.
+			this.isScreenReaderEnabled
+		) {
+			return undefined;
+		}
+
+		const name =
+			(osc508 === true ? undefined : osc508.name) ??
+			path.parse(process.argv[1] ?? 'ink').name;
+
+		return new Osc508({
+			name,
+			write: data => {
+				if (getWritableStreamState(stdout).canWriteToStdout) {
+					this.writeBestEffort(stdout, data);
+				}
+			},
+			// Apps can give Ink a stream of their own that passes on what they read from the terminal, but `/dev/tty` is the same terminal.
+			canDrain:
+				stdout === process.stdout &&
+				process.stdin.isTTY &&
+				process.platform !== 'win32',
+			describe: () => this.describeFrame(name),
+			runAction(callback) {
+				// @ts-expect-error Types require 5 arguments (fn, a, b, c, d) but only fn is needed at runtime.
+				reconciler.discreteUpdates(callback);
+			},
+		});
+	}
+
+	private publishTree(): void {
+		if (!this.isTreePending) {
+			return;
+		}
+
+		this.isTreePending = false;
+		this.osc508?.publish();
+	}
+
+	private describeFrame(name: string): Frame | undefined {
+		if (!this.rootNode.yogaNode || this.isSuspended) {
+			return undefined;
+		}
+
+		const {columns, rows} = getWindowSize(this.options.stdout);
+		const height = this.frameHeight;
+		const isFullscreen = height >= rows;
+		const tree = buildSemanticTree(this.rootNode, name, {
+			x1: 0,
+			// The top of a frame that is taller than the terminal has scrolled away.
+			y1: Math.max(0, height - rows),
+			x2: columns,
+			y2: height,
+		});
+
+		// Unless the frame fills the screen, the cursor is on the row below it or where `useCursor` put it.
+		const isAtTop = this.alternateScreen && !this.hasWrittenAboveFrame;
+		const region =
+			isFullscreen || isAtTop
+				? undefined
+				: {
+						rows: height + 1,
+						cursor: this.log.getCursorPosition()?.y ?? height,
+					};
+
+		return {
+			tree,
+			region,
+			// What was written above the frame is only there as text.
+			presentation:
+				this.hasWrittenAboveFrame && !this.alternateScreen
+					? 'supplement'
+					: 'replace',
+		};
 	}
 
 	private initKittyKeyboard(): void {
@@ -1188,6 +1316,8 @@ export default class Ink {
 			settleThrottle(this.throttledOnRender, canWriteToStdout);
 			settleThrottle(this.throttledLog, canWriteToStdout);
 
+			this.osc508?.suspend();
+
 			if (canWriteToStdout) {
 				// Erase Ink's current frame, then show the cursor and re-arm the hide.
 				// The forced redraw on resume hides the cursor again.
@@ -1290,7 +1420,8 @@ export default class Ink {
 					onRegisterInputControl={this.registerInputControl}
 					onKittyQueryResponse={this.handleKittyQueryResponse}
 					onInputReady={this.handleInputReady}
-					onRawModeDisable={this.disableKittyProtocol}
+					onTerminalSequence={this.handleTerminalSequence}
+					onRawModeDisable={this.handleRawModeDisable}
 				>
 					<RootNodeContext value={this.rootNode}>{node}</RootNodeContext>
 				</App>
@@ -1340,6 +1471,7 @@ export default class Ink {
 			this.options.stdout.write(bsu);
 		}
 
+		this.hasWrittenAboveFrame = true;
 		this.log.clear();
 		this.options.stdout.write(data);
 		this.restoreLastOutput();
@@ -1376,6 +1508,7 @@ export default class Ink {
 			this.options.stdout.write(bsu);
 		}
 
+		this.hasWrittenAboveFrame = true;
 		this.log.clear();
 		this.options.stderr.write(data);
 		this.restoreLastOutput();

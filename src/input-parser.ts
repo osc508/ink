@@ -9,6 +9,14 @@ type ParsedInput = {
 	readonly pending: string;
 };
 
+// Every OSC a terminal sends starts with a number, so a typed Alt+] is not taken for one unless a digit follows it in the same read.
+// eslint-disable-next-line no-control-regex, regexp/no-control-character -- Terminal messages start with ESC.
+const oscStartRegex = /^\u{1B}\]\d/u;
+
+// Enough of a message from the terminal to know that no key starts this way. The rest of it can be held up on the way, for example by ssh.
+// eslint-disable-next-line no-control-regex, regexp/no-control-character -- Terminal messages start with ESC.
+const terminalMessageStartRegex = /^\u{1B}(?:\]|\[\?)\d/u;
+
 type ParsedSequence =
 	| 'pending'
 	| {
@@ -109,6 +117,50 @@ const parseSs3Sequence = (
 	return 'pending';
 };
 
+/**
+Parse an OSC sequence, such as the answer to a color query. Terminals end them with BEL or ST (`ESC \\`).
+*/
+const parseOscSequence = (
+	input: string,
+	startIndex: number,
+): ParsedSequence => {
+	if (startIndex + 2 === input.length) {
+		return 'pending';
+	}
+
+	if (!oscStartRegex.test(input.slice(startIndex, startIndex + 3))) {
+		return undefined;
+	}
+
+	const lastIndex = input.length - 1;
+	for (let index = startIndex + 2; index < input.length; index++) {
+		const byte = input.codePointAt(index)!;
+		if (byte !== 0x7f && byte >= 0x20) {
+			continue;
+		}
+
+		const isEscape = byte === 0x1b;
+		if (isEscape && index === lastIndex) {
+			return 'pending';
+		}
+
+		// Any other control character cuts the sequence short, and is a key press of its own.
+		let nextIndex = index;
+		if (byte === 0x07) {
+			nextIndex += 1;
+		} else if (isEscape && input[index + 1] === '\\') {
+			nextIndex += 2;
+		}
+
+		return {
+			sequence: input.slice(startIndex, nextIndex),
+			nextIndex,
+		};
+	}
+
+	return 'pending';
+};
+
 const parseControlSequence = (
 	input: string,
 	startIndex: number,
@@ -123,17 +175,31 @@ const parseControlSequence = (
 		return parseCsiSequence(input, startIndex, prefixLength);
 	}
 
+	if (sequenceType === ']' && prefixLength === 1) {
+		return parseOscSequence(input, startIndex);
+	}
+
 	return sequenceType === 'O'
 		? parseSs3Sequence(input, startIndex, prefixLength)
 		: undefined;
 };
 
 /**
-Whether `input` is exactly one complete CSI or SS3 sequence as the parser defines it, including legacy `ESC[[A`, rxvt `ESC[2$` and parameterized SS3 forms. Partial sequences (timeout-flushed) and plain escaped code points are not.
+Whether `input`, as emitted by the parser, is an OSC sequence, whole or cut short. These are messages from the terminal, never keys.
+*/
+export const isOscSequence = (input: string): boolean =>
+	oscStartRegex.test(input);
+
+/**
+Whether `input` is exactly one complete CSI, SS3 or OSC sequence as the parser defines it, including legacy `ESC[[A`, rxvt `ESC[2$` and parameterized SS3 forms. Partial sequences (timeout-flushed) and plain escaped code points are not.
 */
 export const isCompleteControlSequence = (input: string): boolean => {
 	if (!input.startsWith(escape)) {
 		return false;
+	}
+
+	if (isOscSequence(input)) {
+		return input.endsWith('\u{7}') || input.endsWith('\u{1B}\\');
 	}
 
 	const prefixLength = input[1] === escape ? 2 : 1;
@@ -300,6 +366,7 @@ const parseKeypresses = (input: string): ParsedInput => {
 export type InputParser = {
 	push: (chunk: string) => InputEvent[];
 	hasPendingEscape: () => boolean;
+	hasPendingTerminalMessage: () => boolean;
 	flushPendingEscape: () => string | undefined;
 	reset: () => void;
 };
@@ -321,6 +388,9 @@ export const createInputParser = (): InputParser => {
 				!pending.startsWith(pasteStart) &&
 				pending !== '\u{1B}[200'
 			);
+		},
+		hasPendingTerminalMessage() {
+			return terminalMessageStartRegex.test(pending);
 		},
 		flushPendingEscape() {
 			if (!pending.startsWith(escape)) {

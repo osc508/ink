@@ -18,6 +18,11 @@ export type Props = {
 	readonly 'aria-hidden'?: boolean;
 
 	/**
+	The language of the text for screen readers, such as `fr`, when it isn't the language of the rest.
+	*/
+	readonly lang?: string;
+
+	/**
 	Change text color. Ink uses Chalk under the hood, so all its functionality is supported.
 	*/
 	readonly color?: LiteralUnion<ForegroundColorName, string>;
@@ -81,6 +86,7 @@ export default function Text({
 	children,
 	'aria-label': ariaLabel,
 	'aria-hidden': ariaHidden = false,
+	lang,
 }: Props) {
 	const {isScreenReaderEnabled} = use(AccessibilityContext);
 	const inheritedBackgroundColor = use(BackgroundContext);
@@ -139,6 +145,11 @@ export default function Text({
 					textWrap: wrap,
 				}}
 				internal_transform={isScreenReaderEnabled ? undefined : transform}
+				internal_accessibility={{
+					label: ariaLabel,
+					isHidden: ariaHidden,
+					tree: {lang},
+				}}
 			>
 				{childrenOrAriaLabel}
 			</ink-text>
