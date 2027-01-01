@@ -1,7 +1,8 @@
-import {stripVTControlCharacters} from 'node:util';
 import Yoga from 'yoga-layout';
 import {
 	codePointOffset,
+	oneLine,
+	splitText,
 	stringIndex,
 	type Action,
 	type Bounds,
@@ -28,10 +29,6 @@ type ActionName = NonNullable<Element['actions']>[number];
 export type SemanticTree = {
 	readonly root: Element;
 	readonly focus: string | undefined;
-	/**
-	Runs an action on the element it names.
-	*/
-	readonly act: (action: Action) => void;
 };
 
 const actionNames: Record<keyof AccessibilityActions, ActionName> = {
@@ -96,12 +93,8 @@ const textFieldRoles = new Set<Role>(['combobox', 'searchbox', 'textbox']);
 
 const listRoles = new Set<Role>(['grid', 'list', 'listbox', 'menu', 'tree']);
 
-// Box drawing, block elements and geometric shapes, which draw borders and bars, and a braille pattern on its own, which is a frame of a spinner. They have nothing to read in them.
-const drawingRegex =
-	/[\u{2500}-\u{25FF}]+|(?<=^|\s)[\u{2800}-\u{28FF}](?=\s|$)/gu;
-
-// Terminals take labels of up to 1024 bytes, and UTF-16 code units take up to three each.
-const maxLabelLength = 340;
+// Geometric shapes, which draw arrows and bullets. The library takes out box drawing and spinners itself.
+const shapesRegex = /[\u{25A0}-\u{25FF}]+/gu;
 
 const keys = new WeakMap<DOMNode, string>();
 let nextKey = 1;
@@ -135,20 +128,6 @@ const toBounds = ({x1, y1, x2, y2}: Rect): Bounds => ({
 
 const isPlainText = (element: Element): boolean =>
 	element.role === 'text' && element.actions === undefined;
-
-const splitText = (text: string): string[] => {
-	const parts: string[] = [];
-	let rest = text;
-	while (rest.length > maxLabelLength) {
-		const space = rest.lastIndexOf(' ', maxLabelLength);
-		const end = space > 0 ? space : maxLabelLength;
-		parts.push(rest.slice(0, end));
-		rest = rest.slice(end).trimStart();
-	}
-
-	parts.push(rest);
-	return parts;
-};
 
 /**
 Let the text field that has the focus name the current item, and the list it is in.
@@ -219,6 +198,57 @@ const setControls = (root: Element): void => {
 };
 
 /**
+Runs what the app does for an action. The props may have changed since the tree was built, so it uses the current ones.
+*/
+const act = (node: DOMElement, action: Action) => {
+	const tree = node.internal_accessibility?.tree;
+	const actions = tree?.accessibilityActions;
+	switch (action.name) {
+		case 'set_value': {
+			actions?.setValue?.(action.value ?? String(action.num ?? ''));
+			break;
+		}
+
+		case 'set_selection': {
+			const value = tree?.['aria-valuetext'] ?? '';
+			actions?.setSelection?.({
+				anchor: stringIndex(value, action.selection.anchor),
+				focus: stringIndex(value, action.selection.focus),
+			});
+			break;
+		}
+
+		case 'scroll_up': {
+			actions?.scrollUp?.();
+			break;
+		}
+
+		case 'scroll_down': {
+			actions?.scrollDown?.();
+			break;
+		}
+
+		case 'click':
+		case 'focus':
+		case 'expand':
+		case 'collapse':
+		case 'increment':
+		case 'decrement':
+		case 'dismiss': {
+			actions?.[action.name]?.();
+			break;
+		}
+
+		// Ink doesn't offer these.
+		case 'scroll_into_view':
+		case 'show_context_menu':
+		case 'custom': {
+			break;
+		}
+	}
+};
+
+/**
 Describe what the app shows as a tree of controls, from the `aria-*` props, the text and the layout.
 
 `viewport` is the part of the layout that is on screen. Bounds are relative to its top left corner.
@@ -228,7 +258,6 @@ export const buildSemanticTree = (
 	name: string,
 	viewport: Rect,
 ): SemanticTree => {
-	const nodesByKey = new Map<string, DOMElement>();
 	const offscreen = new WeakSet<Element>();
 	let documentDepth = 0;
 	let focus: string | undefined;
@@ -249,15 +278,9 @@ export const buildSemanticTree = (
 
 	const visitText = (node: DOMElement, rect: Rect): Element[] => {
 		const label = node.internal_accessibility?.label;
-		const text = (
-			label ??
-			stripVTControlCharacters(squashTextNodes(node)).replaceAll(
-				drawingRegex,
-				' ',
-			)
-		)
-			.replaceAll(/\s+/gu, ' ')
-			.trim();
+		const text = oneLine(
+			label ?? squashTextNodes(node).replaceAll(shapesRegex, ' '),
+		);
 
 		if (text === '') {
 			return [];
@@ -438,8 +461,12 @@ export const buildSemanticTree = (
 			pos: tree['aria-posinset'],
 			size: tree['aria-setsize'],
 			level: tree['aria-level'],
+			hasPopup: tree['aria-haspopup'],
 			live: tree['aria-live'],
 			actions: actions.length > 0 ? actions : undefined,
+			onAction(action) {
+				act(node, action);
+			},
 			selection:
 				selection && value !== undefined
 					? {
@@ -469,7 +496,6 @@ export const buildSemanticTree = (
 			return [element];
 		}
 
-		nodesByKey.set(key, node);
 		if (tree.accessibilityFocused === true) {
 			focus = key;
 		}
@@ -496,53 +522,5 @@ export const buildSemanticTree = (
 	return {
 		root,
 		focus: focus ?? selected,
-		act(action) {
-			// The props may have changed since the tree was built, so use the current ones.
-			const tree = nodesByKey.get(action.key)?.internal_accessibility?.tree;
-			const actions = tree?.accessibilityActions;
-			switch (action.name) {
-				case 'set_value': {
-					actions?.setValue?.(action.value ?? String(action.num ?? ''));
-					break;
-				}
-
-				case 'set_selection': {
-					const value = tree?.['aria-valuetext'] ?? '';
-					actions?.setSelection?.({
-						anchor: stringIndex(value, action.selection.anchor),
-						focus: stringIndex(value, action.selection.focus),
-					});
-					break;
-				}
-
-				case 'scroll_up': {
-					actions?.scrollUp?.();
-					break;
-				}
-
-				case 'scroll_down': {
-					actions?.scrollDown?.();
-					break;
-				}
-
-				case 'click':
-				case 'focus':
-				case 'expand':
-				case 'collapse':
-				case 'increment':
-				case 'decrement':
-				case 'dismiss': {
-					actions?.[action.name]?.();
-					break;
-				}
-
-				// Ink doesn't offer these.
-				case 'scroll_into_view':
-				case 'show_context_menu':
-				case 'custom': {
-					break;
-				}
-			}
-		},
 	};
 };

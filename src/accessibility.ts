@@ -108,6 +108,11 @@ export type TreeProps = {
 	readonly 'aria-level'?: number;
 
 	/**
+	What the element opens, such as a button that opens a menu. `expanded` in `aria-state` says whether it's open now.
+	*/
+	readonly 'aria-haspopup'?: 'menu' | 'listbox' | 'tree' | 'grid' | 'dialog';
+
+	/**
 	Whether changes to the element are announced when it isn't focused. `status` is polite and `alert` assertive without it.
 	*/
 	readonly 'aria-live'?: 'off' | 'polite' | 'assertive';

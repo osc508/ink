@@ -3275,6 +3275,7 @@ Ink builds the tree from the same `aria-*` props as above, the text, and where e
 These props of `<Box>` are only used for the tree:
 
 - `aria-description`, `aria-placeholder`, `aria-level` and `aria-live`, as in ARIA.
+- `aria-haspopup`: What the element opens: `menu`, `listbox`, `tree`, `grid` or `dialog`. Without it, screen readers don't say that a button opens a menu.
 - `aria-valuetext`: The element's value, such as what is typed in a text field. Without it, a text field or `status` gets the text inside it.
 - `aria-valuenow`, `aria-valuemin` and `aria-valuemax`: The value of a progress bar or slider.
 - `aria-posinset` and `aria-setsize`: The place in a longer list that your app renders a part of. Ink counts otherwise.

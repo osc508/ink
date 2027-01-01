@@ -218,6 +218,19 @@ test('osc508 - builds the tree from aria props and text', async (t: TestContext)
 	t.assert.doesNotMatch(JSON.stringify(app.updates()), /hunter2/);
 });
 
+test('osc508 - a button says what it opens', async (t: TestContext) => {
+	const app = start(
+		t,
+		<Box aria-role="button" aria-haspopup="menu" aria-state={{expanded: false}}>
+			<Text>File</Text>
+		</Box>,
+	);
+	await app.send(support + demand);
+	const button = app.find('label', 'File');
+	t.assert.strictEqual(button.has_popup, 'menu');
+	t.assert.strictEqual(button['expanded'], false);
+});
+
 test('osc508 - a text field keeps the focus and names its current item', async (t: TestContext) => {
 	let close = () => {};
 	function Search() {
